@@ -1,0 +1,379 @@
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiManager.h>
+#include <Wire.h>
+#include <esp_lcd_panel_ops.h>
+#include <esp_lcd_panel_rgb.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <lvgl.h>
+#include <time.h>
+
+#include "clock_config.h"
+
+namespace {
+constexpr int kScreenWidth = 800;
+constexpr int kScreenHeight = 480;
+constexpr int kI2cSda = 15;
+constexpr int kI2cScl = 16;
+constexpr uint8_t kBacklightAddress = 0x30;
+constexpr uint32_t kBackground = 0x151C24;
+constexpr uint32_t kForeground = 0xF4F1E9;
+constexpr uint32_t kMuted = 0x929CA7;
+constexpr uint32_t kAccent = 0xD5A35E;
+constexpr uint32_t kRule = 0x303943;
+constexpr unsigned long kNtpRetryIntervalMs = 30000;
+
+esp_lcd_panel_handle_t rgbPanel = nullptr;
+SemaphoreHandle_t vsyncSemaphore = nullptr;
+WiFiManager wifiManager;
+lv_obj_t *syncStatusLabel = nullptr;
+lv_obj_t *timeLabel = nullptr;
+lv_obj_t *secondsLabel = nullptr;
+lv_obj_t *periodLabel = nullptr;
+lv_obj_t *dateLabel = nullptr;
+lv_obj_t *weekdayLabel = nullptr;
+lv_obj_t *calendarDateLabel = nullptr;
+bool ntpStarted = false;
+bool wifiWasConnected = false;
+bool timeHasSynced = false;
+int lastRenderedSecond = -1;
+unsigned long lastWifiAttempt = 0;
+unsigned long lastNtpAttempt = 0;
+
+bool IRAM_ATTR onRgbVsync(esp_lcd_panel_handle_t,
+                          const esp_lcd_rgb_panel_event_data_t *,
+                          void *) {
+  BaseType_t taskWoken = pdFALSE;
+  xSemaphoreGiveFromISR(vsyncSemaphore, &taskWoken);
+  return taskWoken == pdTRUE;
+}
+
+void displayFlush(lv_display_t *display, const lv_area_t *, uint8_t *pixels) {
+  if (lv_display_flush_is_last(display)) {
+    xSemaphoreTake(vsyncSemaphore, 0);
+    const esp_err_t error = esp_lcd_panel_draw_bitmap(
+        rgbPanel, 0, 0, kScreenWidth, kScreenHeight, pixels);
+    if (error == ESP_OK) {
+      xSemaphoreTake(vsyncSemaphore, pdMS_TO_TICKS(100));
+    } else {
+      Serial.printf("RGB frame presentation failed: %s\n", esp_err_to_name(error));
+    }
+  }
+  lv_display_flush_ready(display);
+}
+
+uint32_t getLvglTick() {
+  return millis();
+}
+
+bool i2cAddressFound(uint8_t address) {
+  Wire.beginTransmission(address);
+  return Wire.endTransmission() == 0;
+}
+
+void sendBoardCommand(uint8_t command) {
+  Wire.beginTransmission(kBacklightAddress);
+  Wire.write(command);
+  const uint8_t error = Wire.endTransmission();
+  if (error != 0) {
+    Serial.printf("Board controller I2C command failed: %u\n", error);
+  }
+}
+
+void resetBoardController() {
+  Wire.beginTransmission(kBacklightAddress);
+  Wire.write(static_cast<uint8_t>(250));
+  Wire.endTransmission();
+  pinMode(1, OUTPUT);
+  digitalWrite(1, LOW);
+  delay(120);
+  pinMode(1, INPUT);
+  delay(100);
+}
+
+void initializeBoardController() {
+  delay(50);
+  for (int attempt = 0; attempt < 30; ++attempt) {
+    if (i2cAddressFound(kBacklightAddress) && i2cAddressFound(0x5D)) {
+      sendBoardCommand(0);
+      return;
+    }
+    resetBoardController();
+  }
+  Serial.println("Board controller or GT911 touch controller not detected on I2C.");
+}
+
+void initializeRgbDisplay() {
+  vsyncSemaphore = xSemaphoreCreateBinary();
+  if (vsyncSemaphore == nullptr) {
+    Serial.println("Failed to create RGB VSYNC semaphore.");
+    abort();
+  }
+
+  esp_lcd_rgb_panel_config_t panelConfig = {};
+  panelConfig.clk_src = LCD_CLK_SRC_DEFAULT;
+  panelConfig.timings.pclk_hz = 18000000;
+  panelConfig.timings.h_res = kScreenWidth;
+  panelConfig.timings.v_res = kScreenHeight;
+  panelConfig.timings.hsync_pulse_width = 4;
+  panelConfig.timings.hsync_back_porch = 8;
+  panelConfig.timings.hsync_front_porch = 8;
+  panelConfig.timings.vsync_pulse_width = 4;
+  panelConfig.timings.vsync_back_porch = 8;
+  panelConfig.timings.vsync_front_porch = 8;
+  panelConfig.timings.flags.hsync_idle_low = 0;
+  panelConfig.timings.flags.vsync_idle_low = 0;
+  panelConfig.timings.flags.pclk_active_neg = 1;
+  panelConfig.timings.flags.pclk_idle_high = 1;
+  panelConfig.data_width = 16;
+  panelConfig.bits_per_pixel = 16;
+  panelConfig.num_fbs = 2;
+  panelConfig.bounce_buffer_size_px = kScreenWidth * 20;
+  panelConfig.dma_burst_size = 64;
+  panelConfig.hsync_gpio_num = 40;
+  panelConfig.vsync_gpio_num = 41;
+  panelConfig.de_gpio_num = 42;
+  panelConfig.pclk_gpio_num = 39;
+  panelConfig.disp_gpio_num = -1;
+
+  const int rgbPins[16] = {21, 47, 48, 45, 38, 9, 10, 11,
+                           12, 13, 14, 7, 17, 18, 3, 46};
+  for (int pin = 0; pin < 16; ++pin) {
+    panelConfig.data_gpio_nums[pin] = rgbPins[pin];
+  }
+  panelConfig.flags.fb_in_psram = 1;
+  panelConfig.flags.bb_invalidate_cache = 1;
+
+  ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&panelConfig, &rgbPanel));
+  esp_lcd_rgb_panel_event_callbacks_t callbacks = {};
+  callbacks.on_vsync = onRgbVsync;
+  ESP_ERROR_CHECK(
+      esp_lcd_rgb_panel_register_event_callbacks(rgbPanel, &callbacks, nullptr));
+  ESP_ERROR_CHECK(esp_lcd_panel_reset(rgbPanel));
+  ESP_ERROR_CHECK(esp_lcd_panel_init(rgbPanel));
+
+  lv_init();
+  lv_tick_set_cb(getLvglTick);
+  lv_display_t *display = lv_display_create(kScreenWidth, kScreenHeight);
+  lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+  lv_display_set_flush_cb(display, displayFlush);
+
+  constexpr size_t frameBufferSize =
+      kScreenWidth * kScreenHeight * sizeof(uint16_t);
+  void *frameBuffer1 = nullptr;
+  void *frameBuffer2 = nullptr;
+  ESP_ERROR_CHECK(esp_lcd_rgb_panel_get_frame_buffer(
+      rgbPanel, 2, &frameBuffer1, &frameBuffer2));
+  if (frameBuffer1 == nullptr || frameBuffer2 == nullptr) {
+    Serial.println("RGB frame buffer allocation failed.");
+    abort();
+  }
+  lv_display_set_buffers(display, frameBuffer1, frameBuffer2, frameBufferSize,
+                         LV_DISPLAY_RENDER_MODE_DIRECT);
+}
+
+lv_obj_t *createLabel(const char *text, int x, int y, int width,
+                      const lv_font_t *font, uint32_t color) {
+  lv_obj_t *label = lv_label_create(lv_screen_active());
+  lv_label_set_text(label, text);
+  lv_obj_set_pos(label, x, y);
+  if (width > 0) {
+    lv_obj_set_width(label, width);
+  }
+  lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
+  lv_obj_set_style_text_color(label, lv_color_hex(color), LV_PART_MAIN);
+  return label;
+}
+
+void createRule(int x, int y, int width, int height) {
+  lv_obj_t *rule = lv_obj_create(lv_screen_active());
+  lv_obj_set_pos(rule, x, y);
+  lv_obj_set_size(rule, width, height);
+  lv_obj_set_style_bg_color(rule, lv_color_hex(kRule), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_border_width(rule, 0, LV_PART_MAIN);
+  lv_obj_set_style_radius(rule, 0, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(rule, 0, LV_PART_MAIN);
+}
+
+void createClockUi() {
+  lv_obj_t *screen = lv_screen_active();
+  lv_obj_set_style_bg_color(screen, lv_color_hex(kBackground), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_border_width(screen, 0, LV_PART_MAIN);
+  lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+
+  syncStatusLabel = createLabel("CONNECTING", 640, 45, 150,
+                                &lv_font_montserrat_10, kMuted);
+
+  createRule(558, 66, 1, 322);
+  createRule(43, 409, 714, 1);
+  createLabel("THE TIME, RIGHT NOW", 43, 145, 330,
+              &lv_font_montserrat_10, kMuted);
+  timeLabel = createLabel("--:--", 43, 171, 0,
+                          &lv_font_montserrat_48, kForeground);
+  lv_obj_set_style_transform_pivot_x(timeLabel, 0, LV_PART_MAIN);
+  lv_obj_set_style_transform_pivot_y(timeLabel, 0, LV_PART_MAIN);
+  lv_obj_set_style_transform_scale_x(timeLabel, 384, LV_PART_MAIN);
+  lv_obj_set_style_transform_scale_y(timeLabel, 563, LV_PART_MAIN);
+  secondsLabel = createLabel("--", 257, 237, 70,
+                             &lv_font_montserrat_24, kAccent);
+  periodLabel = createLabel("", 297, 249, 60,
+                            &lv_font_montserrat_14, kMuted);
+  createRule(43, 300, 12, 1);
+  dateLabel = createLabel("Waiting for network time", 68, 291, 440,
+                          &lv_font_montserrat_14, kAccent);
+
+  createLabel("TODAY", 594, 124, 150, &lv_font_montserrat_10, kMuted);
+  weekdayLabel = createLabel("-", 594, 151, 205,
+                             &lv_font_montserrat_26, kForeground);
+  calendarDateLabel = createLabel("-", 594, 189, 205,
+                                  &lv_font_montserrat_16, kAccent);
+  createRule(594, 232, 163, 1);
+  createLabel("TIME ZONE", 594, 250, 200,
+              &lv_font_montserrat_10, kMuted);
+  createLabel("US CENTRAL", 594, 272, 210,
+              &lv_font_montserrat_14, kForeground);
+  createLabel("DST AUTO-ADJUST", 594, 296, 210,
+              &lv_font_montserrat_10, kMuted);
+
+  createLabel("DISPLAY", 43, 421, 60, &lv_font_montserrat_10, kMuted);
+  createLabel("800 x 480", 96, 420, 110, &lv_font_montserrat_12, kForeground);
+  createLabel("ESP32 CLOCK", 352, 421, 150, &lv_font_montserrat_10, kMuted);
+  createLabel("FORMAT", 665, 421, 65, &lv_font_montserrat_10, kMuted);
+  createLabel("12-HOUR", 716, 420, 90, &lv_font_montserrat_12, kForeground);
+}
+
+void beginTimeSync() {
+  configTzTime(CLOCK_TIMEZONE, "time.google.com", "pool.ntp.org",
+               "time.cloudflare.com");
+  ntpStarted = true;
+  lastNtpAttempt = millis();
+  Serial.printf("Started NTP sync with timezone %s.\n", CLOCK_TIMEZONE);
+}
+
+void updateClock() {
+  const time_t now = time(nullptr);
+  struct tm localTime;
+  if (localtime_r(&now, &localTime) == nullptr ||
+      localTime.tm_year < (2022 - 1900)) {
+    lv_label_set_text(timeLabel, "--:--");
+    lv_label_set_text(secondsLabel, "--");
+    lv_label_set_text(dateLabel, "Waiting for network time");
+    return;
+  }
+
+  int hour = localTime.tm_hour % 12;
+  if (hour == 0) {
+    hour = 12;
+  }
+
+  char timeText[8];
+  char secondsText[4];
+  char periodText[3];
+  char dateText[48];
+  char weekday[16];
+  char calendarDate[32];
+  snprintf(timeText, sizeof(timeText), "%d:%02d", hour, localTime.tm_min);
+  snprintf(secondsText, sizeof(secondsText), "%02d", localTime.tm_sec);
+  snprintf(periodText, sizeof(periodText), "%s", localTime.tm_hour < 12 ? "AM" : "PM");
+  strftime(dateText, sizeof(dateText), "%A, %B %d, %Y", &localTime);
+  strftime(weekday, sizeof(weekday), "%A", &localTime);
+  strftime(calendarDate, sizeof(calendarDate), "%B %d, %Y", &localTime);
+  lv_label_set_text(timeLabel, timeText);
+  lv_label_set_text(secondsLabel, secondsText);
+  lv_label_set_text(periodLabel, periodText);
+  lv_label_set_text(dateLabel, dateText);
+  lv_label_set_text(weekdayLabel, weekday);
+  lv_label_set_text(calendarDateLabel, calendarDate);
+}
+
+void setSyncStatus(const char *text) {
+  lv_label_set_text(syncStatusLabel, text);
+}
+
+void connectToWifi() {
+  if (wifiManager.autoConnect("Daymark-Clock")) {
+    wifiWasConnected = true;
+    ntpStarted = false;
+    timeHasSynced = false;
+    setSyncStatus("SYNCING TIME");
+    const String ipAddress = WiFi.localIP().toString();
+    Serial.printf("Wi-Fi connected: IP=%s, RSSI=%d dBm.\n",
+                  ipAddress.c_str(), WiFi.RSSI());
+    beginTimeSync();
+  } else {
+    Serial.printf("Wi-Fi connection unavailable (status %d); retrying.\n",
+                  static_cast<int>(WiFi.status()));
+    setSyncStatus("OFFLINE");
+    lastWifiAttempt = millis();
+  }
+}
+}  // namespace
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin(kI2cSda, kI2cScl);
+  initializeBoardController();
+  initializeRgbDisplay();
+  createClockUi();
+  lv_timer_handler();
+
+  wifiManager.setConnectTimeout(20);
+  wifiManager.setConfigPortalTimeout(180);
+  connectToWifi();
+}
+
+void loop() {
+  if (WiFi.status() != WL_CONNECTED) {
+    if (wifiWasConnected) {
+      wifiWasConnected = false;
+      ntpStarted = false;
+      timeHasSynced = false;
+      lastRenderedSecond = -1;
+      setSyncStatus("OFFLINE");
+      Serial.println("Wi-Fi disconnected.");
+    }
+    if (millis() - lastWifiAttempt >= 30000) {
+      lastWifiAttempt = millis();
+      connectToWifi();
+    }
+  } else {
+    if (!wifiWasConnected) {
+      wifiWasConnected = true;
+      ntpStarted = false;
+      timeHasSynced = false;
+      lastRenderedSecond = -1;
+      setSyncStatus("SYNCING TIME");
+      beginTimeSync();
+    }
+    if (!ntpStarted) {
+      beginTimeSync();
+    }
+
+    const time_t now = time(nullptr);
+    struct tm localTime;
+    if (localtime_r(&now, &localTime) != nullptr) {
+      if (localTime.tm_year >= (2022 - 1900)) {
+        if (!timeHasSynced) {
+          timeHasSynced = true;
+          setSyncStatus("TIME SYNCED");
+          Serial.println("NTP time synchronized.");
+        }
+      } else if (millis() - lastNtpAttempt >= kNtpRetryIntervalMs) {
+        setSyncStatus("RETRYING NTP");
+        Serial.println("NTP time not received; restarting sync with fallback servers.");
+        beginTimeSync();
+      }
+
+      if (localTime.tm_sec != lastRenderedSecond) {
+        lastRenderedSecond = localTime.tm_sec;
+        updateClock();
+      }
+    }
+  }
+
+  lv_timer_handler();
+  delay(5);
+}

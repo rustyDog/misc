@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10151c">
+  <title>Clock screen preview</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+      background: #10151c;
+      color: #f4f1e9;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(ellipse at 18% 0%, rgba(201, 143, 72, .12), transparent 38rem),
+        #10151c;
+    }
+
+    .screen {
+      width: min(100vw, 1280px);
+      aspect-ratio: 5 / 3;
+      min-height: 420px;
+      max-height: 100vh;
+      padding: 4.1% 5.2%;
+      display: grid;
+      grid-template-rows: 1fr auto;
+      overflow: hidden;
+      position: relative;
+      background:
+        linear-gradient(115deg, rgba(255,255,255,.018), transparent 45%),
+        #151c24;
+      border: 1px solid rgba(255,255,255,.07);
+      border-radius: 22px;
+      box-shadow: 0 34px 100px rgba(0,0,0,.5);
+    }
+
+    .main, .clockline, .footer, .footer-item {
+      display: flex;
+      align-items: center;
+    }
+
+    .footer { justify-content: space-between; }
+
+    .eyebrow, .footer-label {
+      color: #929ca7;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .main {
+      justify-content: space-between;
+      gap: 5%;
+      padding: 4.5% 0 3%;
+    }
+
+    .time-panel { flex: 1; min-width: 0; }
+
+    .eyebrow { margin-bottom: 12px; }
+
+    .clockline { align-items: baseline; gap: 14px; white-space: nowrap; }
+
+    .time {
+      font-size: clamp(88px, 13.2vw, 170px);
+      font-weight: 250;
+      letter-spacing: -.085em;
+      line-height: .96;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .seconds {
+      color: #d5a35e;
+      font-size: clamp(23px, 3.2vw, 39px);
+      font-weight: 350;
+      letter-spacing: -.03em;
+      margin-left: 4px;
+    }
+
+    .ampm {
+      color: #aab2bb;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: .15em;
+      margin-left: 1px;
+    }
+
+    .date-line {
+      margin-top: 19px;
+      color: #c7cbd0;
+      font-size: clamp(13px, 1.55vw, 19px);
+      font-weight: 450;
+      letter-spacing: .045em;
+    }
+
+    .date-line span { color: #d5a35e; margin-right: 11px; }
+
+    .side-panel {
+      width: 28%;
+      min-width: 190px;
+      align-self: stretch;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 5% 0 5% 5%;
+      border-left: 1px solid rgba(255,255,255,.1);
+    }
+
+    .side-heading {
+      color: #929ca7;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .weekday {
+      margin-top: 13px;
+      color: #f4f1e9;
+      font-size: clamp(24px, 3.2vw, 39px);
+      font-weight: 350;
+      letter-spacing: -.035em;
+    }
+
+    .calendar-date {
+      margin-top: 4px;
+      color: #d5a35e;
+      font-size: clamp(15px, 1.75vw, 21px);
+      font-weight: 450;
+    }
+
+    .divider { height: 1px; margin: 23px 0 17px; background: rgba(255,255,255,.1); }
+
+    .zone-title {
+      margin-top: 8px;
+      color: #e2e4e6;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .zone-copy {
+      max-width: 220px;
+      margin-top: 6px;
+      color: #929ca7;
+      font-size: 11px;
+      line-height: 1.55;
+    }
+
+    .footer { min-height: 38px; border-top: 1px solid rgba(255,255,255,.1); }
+
+    .footer-item { gap: 9px; }
+
+    .footer-label { font-size: 9px; }
+    .footer-value { color: #c8cdd2; font-size: 11px; letter-spacing: .03em; }
+    .footer-note { color: #6f7a86; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
+
+    @media (max-width: 620px) {
+      body { display: block; }
+      .screen {
+        width: 100%;
+        min-height: 100svh;
+        aspect-ratio: auto;
+        max-height: none;
+        padding: 28px 24px;
+        border: 0;
+        border-radius: 0;
+      }
+      .main { align-items: flex-start; flex-direction: column; justify-content: center; gap: 30px; padding: 10vh 0; }
+      .time { font-size: clamp(76px, 19vw, 120px); }
+      .seconds { font-size: 24px; }
+      .ampm { font-size: 12px; }
+      .side-panel { width: 100%; min-width: 0; padding: 20px 0 0; border-left: 0; border-top: 1px solid rgba(255,255,255,.1); }
+      .weekday { font-size: 29px; }
+      .footer-note { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="screen" aria-label="Clock screen preview">
+    <section class="main">
+      <div class="time-panel">
+        <div class="eyebrow">The time, right now</div>
+        <div class="clockline" aria-live="off">
+          <span class="time" id="time">--:--</span>
+          <span class="seconds" id="seconds">--</span>
+          <span class="ampm" id="ampm"></span>
+        </div>
+        <div class="date-line"><span>—</span><span id="date">Loading date…</span></div>
+      </div>
+
+      <aside class="side-panel">
+        <div class="side-heading">Today</div>
+        <div class="weekday" id="weekday">—</div>
+        <div class="calendar-date" id="calendar-date">—</div>
+        <div class="divider"></div>
+        <div class="side-heading">Time zone</div>
+        <div class="zone-title">Browser local</div>
+        <div class="zone-copy">Time follows the zone configured on this device.</div>
+      </aside>
+    </section>
+
+    <footer class="footer">
+      <div class="footer-item">
+        <span class="footer-label">Display</span>
+        <span class="footer-value">800 × 480</span>
+      </div>
+      <div class="footer-note">Clock preview · ESP32</div>
+      <div class="footer-item">
+        <span class="footer-label">Format</span>
+        <span class="footer-value">12-hour</span>
+      </div>
+    </footer>
+  </main>
+  <script>
+    const timeFormatter = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true
+    });
+    const weekdayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+    const dateFormatter = new Intl.DateTimeFormat(undefined, {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric"
+    });
+    const calendarFormatter = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" });
+
+    function updateClock() {
+      const now = new Date();
+      const parts = Object.fromEntries(timeFormatter.formatToParts(now).map(part => [part.type, part.value]));
+      document.getElementById("time").textContent = `${parts.hour}:${parts.minute}`;
+      document.getElementById("seconds").textContent = String(now.getSeconds()).padStart(2, "0");
+      document.getElementById("ampm").textContent = parts.dayPeriod || "";
+      document.getElementById("date").textContent = dateFormatter.format(now);
+      document.getElementById("weekday").textContent = weekdayFormatter.format(now);
+      document.getElementById("calendar-date").textContent = calendarFormatter.format(now);
+    }
+
+    updateClock();
+    window.setInterval(updateClock, 1000);
+  </script>
+</body>
+</html>

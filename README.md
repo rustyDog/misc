@@ -1,0 +1,31 @@
+# Daymark ESP32 Clock
+
+Daymark is a Wi-Fi clock for the Elecrow CrowPanel Advance 7.0 (ESP32-S3,
+800 x 480, board revision 1.5). The screen preview is in `index.html`; it uses
+the computer browser's local time and does not connect to the ESP32.
+
+## Firmware
+
+Open this folder in VS Code with the PlatformIO IDE extension installed. Connect
+the display over USB, select its serial port (previously detected as COM12), and
+run PlatformIO's **Upload** task for the `advance-hmi` environment.
+
+On first boot, the clock creates a Wi-Fi setup network named `Daymark-Clock`.
+Connect a phone or computer to that network and open `http://192.168.4.1` to
+choose the home Wi-Fi network. The clock then syncs from NTP and displays local
+time, weekday, and date. No Wi-Fi credentials are stored in the source files.
+
+If the display remains on dashes, check the status in the upper-right corner and
+open PlatformIO's serial monitor at 115200 baud. `OFFLINE` means the board is
+not connected to Wi-Fi; `RETRYING NTP` means it is connected but has not received
+time. The monitor prints the connected IP address and each NTP retry.
+
+The default time zone is US Central, including daylight-saving changes. Change
+`CLOCK_TIMEZONE` in `include/clock_config.h` if the clock will be used in a
+different time zone.
+
+The display pinout and controller startup are based on Elecrow's V1.3/V1.4/V1.5
+hardware documentation and PlatformIO lesson:
+
+- https://www.elecrow.com/pub/wiki/ESP32_Display-7.0_inch%28Advance_Series%29wiki.html
+- https://www.elecrow.com/wiki/4.3_5.0_7.0_PlatformIO-01-LVGL_Light_Control.html

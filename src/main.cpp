@@ -170,7 +170,7 @@ void initializeRgbDisplay() {
     abort();
   }
   lv_display_set_buffers(display, frameBuffer1, frameBuffer2, frameBufferSize,
-                         LV_DISPLAY_RENDER_MODE_DIRECT);
+                         LV_DISPLAY_RENDER_MODE_FULL);
 }
 
 lv_obj_t *createLabel(const char *text, int x, int y, int width,
@@ -211,8 +211,9 @@ void createClockUi() {
   createRule(43, 409, 714, 1);
   createLabel("THE TIME, RIGHT NOW", 43, 145, 330,
               &lv_font_montserrat_10, kMuted);
-  timeLabel = createLabel("--:--", 43, 171, 0,
+  timeLabel = createLabel("--:--", 43, 171, 140,
                           &lv_font_montserrat_48, kForeground);
+  lv_label_set_long_mode(timeLabel, LV_LABEL_LONG_CLIP);
   lv_obj_set_style_transform_pivot_x(timeLabel, 0, LV_PART_MAIN);
   lv_obj_set_style_transform_pivot_y(timeLabel, 0, LV_PART_MAIN);
   lv_obj_set_style_transform_scale_x(timeLabel, 384, LV_PART_MAIN);
@@ -253,17 +254,7 @@ void beginTimeSync() {
   Serial.printf("Started NTP sync with timezone %s.\n", CLOCK_TIMEZONE);
 }
 
-void updateClock() {
-  const time_t now = time(nullptr);
-  struct tm localTime;
-  if (localtime_r(&now, &localTime) == nullptr ||
-      localTime.tm_year < (2022 - 1900)) {
-    lv_label_set_text(timeLabel, "--:--");
-    lv_label_set_text(secondsLabel, "--");
-    lv_label_set_text(dateLabel, "Waiting for network time");
-    return;
-  }
-
+void updateClock(const struct tm &localTime) {
   int hour = localTime.tm_hour % 12;
   if (hour == 0) {
     hour = 12;
@@ -287,10 +278,15 @@ void updateClock() {
   lv_label_set_text(dateLabel, dateText);
   lv_label_set_text(weekdayLabel, weekday);
   lv_label_set_text(calendarDateLabel, calendarDate);
+  lv_obj_invalidate(lv_screen_active());
+  Serial.printf("Clock display update: %s %s (label=%s, width=%ld)\n",
+                timeText, periodText, lv_label_get_text(timeLabel),
+                static_cast<long>(lv_obj_get_width(timeLabel)));
 }
 
 void setSyncStatus(const char *text) {
   lv_label_set_text(syncStatusLabel, text);
+  lv_obj_invalidate(lv_screen_active());
 }
 
 void connectToWifi() {
@@ -355,7 +351,8 @@ void loop() {
     const time_t now = time(nullptr);
     struct tm localTime;
     if (localtime_r(&now, &localTime) != nullptr) {
-      if (localTime.tm_year >= (2022 - 1900)) {
+      const bool timeValid = localTime.tm_year >= (2022 - 1900);
+      if (timeValid) {
         if (!timeHasSynced) {
           timeHasSynced = true;
           setSyncStatus("TIME SYNCED");
@@ -369,7 +366,13 @@ void loop() {
 
       if (localTime.tm_sec != lastRenderedSecond) {
         lastRenderedSecond = localTime.tm_sec;
-        updateClock();
+        if (timeValid) {
+          updateClock(localTime);
+        } else {
+          lv_label_set_text(timeLabel, "--:--");
+          lv_label_set_text(secondsLabel, "--");
+          lv_label_set_text(dateLabel, "Waiting for network time");
+        }
       }
     }
   }

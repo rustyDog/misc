@@ -146,12 +146,14 @@ void initializeRgbDisplay() {
   panelConfig.flags.bb_invalidate_cache = 1;
 
   ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&panelConfig, &rgbPanel));
+  Serial.println("RGB display: panel created.");
   esp_lcd_rgb_panel_event_callbacks_t callbacks = {};
   callbacks.on_vsync = onRgbVsync;
   ESP_ERROR_CHECK(
       esp_lcd_rgb_panel_register_event_callbacks(rgbPanel, &callbacks, nullptr));
   ESP_ERROR_CHECK(esp_lcd_panel_reset(rgbPanel));
   ESP_ERROR_CHECK(esp_lcd_panel_init(rgbPanel));
+  Serial.println("RGB display: panel initialized.");
 
   lv_init();
   lv_tick_set_cb(getLvglTick);
@@ -171,6 +173,7 @@ void initializeRgbDisplay() {
   }
   lv_display_set_buffers(display, frameBuffer1, frameBuffer2, frameBufferSize,
                          LV_DISPLAY_RENDER_MODE_FULL);
+  Serial.println("RGB display: LVGL framebuffers configured.");
 }
 
 lv_obj_t *createLabel(const char *text, int x, int y, int width,
@@ -211,13 +214,8 @@ void createClockUi() {
   createRule(43, 409, 714, 1);
   createLabel("THE TIME, RIGHT NOW", 43, 145, 330,
               &lv_font_montserrat_10, kMuted);
-  timeLabel = createLabel("--:--", 43, 171, 140,
+  timeLabel = createLabel("--:--", 43, 171, 0,
                           &lv_font_montserrat_48, kForeground);
-  lv_label_set_long_mode(timeLabel, LV_LABEL_LONG_CLIP);
-  lv_obj_set_style_transform_pivot_x(timeLabel, 0, LV_PART_MAIN);
-  lv_obj_set_style_transform_pivot_y(timeLabel, 0, LV_PART_MAIN);
-  lv_obj_set_style_transform_scale_x(timeLabel, 384, LV_PART_MAIN);
-  lv_obj_set_style_transform_scale_y(timeLabel, 563, LV_PART_MAIN);
   secondsLabel = createLabel("--", 257, 237, 70,
                              &lv_font_montserrat_24, kAccent);
   periodLabel = createLabel("", 297, 249, 60,
@@ -310,12 +308,18 @@ void connectToWifi() {
 
 void setup() {
   Serial.begin(115200);
+  Serial.println("Clock setup: starting I2C.");
   Wire.begin(kI2cSda, kI2cScl);
   initializeBoardController();
+  Serial.println("Clock setup: initializing RGB display.");
   initializeRgbDisplay();
+  Serial.println("Clock setup: creating clock UI.");
   createClockUi();
+  Serial.println("Clock setup: rendering initial screen.");
   lv_timer_handler();
+  Serial.println("Clock setup: initial screen rendered.");
 
+  Serial.println("Clock setup: connecting to Wi-Fi.");
   wifiManager.setConnectTimeout(20);
   wifiManager.setConfigPortalTimeout(180);
   connectToWifi();

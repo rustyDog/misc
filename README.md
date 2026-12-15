@@ -13,7 +13,21 @@ run PlatformIO's **Upload** task for the `advance-hmi` environment.
 On first boot, the clock creates a Wi-Fi setup network named `Daymark-Clock`.
 Connect a phone or computer to that network and open `http://192.168.4.1` to
 choose the home Wi-Fi network. The clock then syncs from NTP and displays local
-time, weekday, and date. No Wi-Fi credentials are stored in the source files.
+time, weekday, date, and the current outdoor temperature. No Wi-Fi credentials
+are stored in the source files.
+
+`include/clock_config.h` contains the supplied weather coordinates
+(`29.54114291583522, -98.61875848844647`). Change them if the clock is moved.
+The clock fetches the current temperature in Fahrenheit from Open-Meteo over
+HTTPS every 15 minutes; the network request runs separately from LVGL rendering.
+The browser preview uses the same location and refresh interval. Weather data
+is provided by [Open-Meteo](https://open-meteo.com/).
+
+The large clock uses a static, 150 px Montserrat glyph subset for digits,
+colon, and the waiting-time dash. The glyphs are prepared at build time so the
+display does not rely on LVGL object scaling. The RGB display uses direct
+double-buffer rendering and flushes framebuffer cache changes before presenting
+them; widgets invalidate only the areas they update.
 
 If the display remains on dashes, check the status in the upper-right corner and
 open PlatformIO's serial monitor at 115200 baud. `OFFLINE` means the board is

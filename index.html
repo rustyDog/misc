@@ -73,7 +73,7 @@
     .clockline { align-items: baseline; gap: 14px; white-space: nowrap; }
 
     .time {
-      font-size: clamp(88px, 13.2vw, 170px);
+      font-size: clamp(120px, 18.75vw, 180px);
       font-weight: 250;
       letter-spacing: -.085em;
       line-height: .96;
@@ -142,16 +142,17 @@
 
     .divider { height: 1px; margin: 23px 0 17px; background: rgba(255,255,255,.1); }
 
-    .zone-title {
+    .weather-value {
       margin-top: 8px;
-      color: #e2e4e6;
-      font-size: 13px;
-      font-weight: 500;
+      color: #f4f1e9;
+      font-size: clamp(28px, 3.2vw, 40px);
+      font-weight: 350;
+      letter-spacing: -.04em;
     }
 
-    .zone-copy {
+    .weather-copy {
       max-width: 220px;
-      margin-top: 6px;
+      margin-top: 8px;
       color: #929ca7;
       font-size: 11px;
       line-height: 1.55;
@@ -204,9 +205,9 @@
         <div class="weekday" id="weekday">—</div>
         <div class="calendar-date" id="calendar-date">—</div>
         <div class="divider"></div>
-        <div class="side-heading">Time zone</div>
-        <div class="zone-title">Browser local</div>
-        <div class="zone-copy">Time follows the zone configured on this device.</div>
+        <div class="side-heading">Outside now</div>
+        <div class="weather-value" id="weather-temperature">--°F</div>
+        <div class="weather-copy" id="weather-status">Loading Open-Meteo…</div>
       </aside>
     </section>
 
@@ -236,6 +237,10 @@
       year: "numeric"
     });
     const calendarFormatter = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" });
+    const weatherLocation = {
+      latitude: 29.54114291583522,
+      longitude: -98.61875848844647
+    };
 
     function updateClock() {
       const now = new Date();
@@ -248,8 +253,41 @@
       document.getElementById("calendar-date").textContent = calendarFormatter.format(now);
     }
 
+    async function updateWeather() {
+      const url = new URL("https://api.open-meteo.com/v1/forecast");
+      url.search = new URLSearchParams({
+        latitude: weatherLocation.latitude,
+        longitude: weatherLocation.longitude,
+        current: "temperature_2m",
+        temperature_unit: "fahrenheit",
+        timezone: "America/Chicago"
+      });
+
+      try {
+        const response = await fetch(url);
+        if (!response.ok) {
+          throw new Error(`Open-Meteo returned HTTP ${response.status}`);
+        }
+        const data = await response.json();
+        const temperature = data.current && data.current.temperature_2m;
+        if (!Number.isFinite(temperature)) {
+          throw new Error("Open-Meteo response has no current temperature");
+        }
+        document.getElementById("weather-temperature").textContent =
+          `${Math.round(temperature)}°F`;
+        document.getElementById("weather-status").textContent =
+          "OPEN-METEO · CURRENT";
+      } catch (error) {
+        console.error("Weather preview update failed:", error);
+        document.getElementById("weather-status").textContent =
+          "WEATHER UNAVAILABLE";
+      }
+    }
+
     updateClock();
     window.setInterval(updateClock, 1000);
+    updateWeather();
+    window.setInterval(updateWeather, 15 * 60 * 1000);
   </script>
 </body>
 </html>

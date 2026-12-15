@@ -287,8 +287,7 @@ void createClockUi() {
   periodLabel = createLabel("", 0, 249, 60,
                             &lv_font_montserrat_14, kMuted);
   positionClockSupplementLabels();
-  createRule(43, 307, 12, 1);
-  dateLabel = createLabel("Waiting for network time", 68, 318, 440,
+  dateLabel = createLabel("- Waiting for network time", 43, 318, 480,
                           &lv_font_montserrat_14, kAccent);
 
   createLabel("TODAY", 594, 124, 150, &lv_font_montserrat_10, kMuted);
@@ -328,13 +327,15 @@ void updateClock(const struct tm &localTime) {
   char timeText[8];
   char secondsText[4];
   char periodText[3];
-  char dateText[48];
+  char formattedDate[48];
+  char dateText[52];
   char weekday[16];
   char calendarDate[32];
   snprintf(timeText, sizeof(timeText), "%d:%02d", hour, localTime.tm_min);
   snprintf(secondsText, sizeof(secondsText), "%02d", localTime.tm_sec);
   snprintf(periodText, sizeof(periodText), "%s", localTime.tm_hour < 12 ? "AM" : "PM");
-  strftime(dateText, sizeof(dateText), "%A, %B %d, %Y", &localTime);
+  strftime(formattedDate, sizeof(formattedDate), "%A, %B %d, %Y", &localTime);
+  snprintf(dateText, sizeof(dateText), "- %s", formattedDate);
   strftime(weekday, sizeof(weekday), "%A", &localTime);
   strftime(calendarDate, sizeof(calendarDate), "%B %d, %Y", &localTime);
   lv_label_set_text(timeLabel, timeText);
@@ -622,7 +623,7 @@ void loop() {
         } else {
           lv_label_set_text(timeLabel, "--:--");
           lv_label_set_text(secondsLabel, "--");
-          lv_label_set_text(dateLabel, "Waiting for network time");
+          lv_label_set_text(dateLabel, "- Waiting for network time");
         }
       }
     }

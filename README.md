@@ -23,9 +23,9 @@ HTTPS every 15 minutes; the network request runs separately from LVGL rendering.
 The browser preview uses the same location and refresh interval. Weather data
 is provided by [Open-Meteo](https://open-meteo.com/).
 
-The large clock uses a static, 150 px Montserrat glyph subset for digits,
-colon, and the waiting-time dash. The glyphs are prepared at build time so the
-display does not rely on LVGL object scaling. The RGB display uses direct
+The large clock uses a static, 150 px Montserrat glyph subset rendered directly
+from the bundled font at its final size, so it avoids blurring from bitmap
+upscaling and does not rely on LVGL object scaling. The RGB display uses direct
 double-buffer rendering and flushes framebuffer cache changes before presenting
 them; widgets invalidate only the areas they update.
 

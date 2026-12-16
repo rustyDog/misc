@@ -25,9 +25,9 @@ is provided by [Open-Meteo](https://open-meteo.com/).
 
 The large clock uses a static, 150 px Montserrat glyph subset rendered directly
 from the bundled font at its final size, so it avoids blurring from bitmap
-upscaling and does not rely on LVGL object scaling. The RGB display uses direct
-double-buffer rendering and flushes framebuffer cache changes before presenting
-them; widgets invalidate only the areas they update.
+upscaling and does not rely on LVGL object scaling. The RGB display uses
+full-frame double buffering and flushes framebuffer cache changes before
+presenting them.
 
 If the display remains on dashes, check the status in the upper-right corner and
 open PlatformIO's serial monitor at 115200 baud. `OFFLINE` means the board is
@@ -37,6 +37,26 @@ time. The monitor prints the connected IP address and each NTP retry.
 The default time zone is US Central, including daylight-saving changes. Change
 `CLOCK_TIMEZONE` in `include/clock_config.h` if the clock will be used in a
 different time zone.
+
+## Printable stands
+
+`clock_stand.scad` is a freestanding cradle; print two copies for the display.
+The assembly thickness is approximately 12 mm; verify it at both contact points,
+including any protrusions. Adjust `assembly_thickness` in OpenSCAD and export
+an STL if needed. The default total slot clearance is 1 mm. Print the stand in
+its exported orientation, flat on its side.
+
+Each stand has a 2.5 mm blind pilot hole for an M3 thread, positioned for a
+mounting-hole center 3 mm above the assembly's bottom edge. These measurements
+are approximate: check the alignment before drilling or fastening anything.
+Tap the pilot hole M3 before installing the display. Insert an M3 screw from the
+front through the board's lower corner hole and into the stand; do not overtighten
+or use a screw that bottoms out. A notch in the front lip allows screw access.
+
+Position the stands on solid edges, clear of components and connectors, and
+avoid pressure on the LCD. Check the fit and stability before leaving the clock
+unattended; the design and screw alignment have not been tested with the
+physical display.
 
 The display pinout and controller startup are based on Elecrow's V1.3/V1.4/V1.5
 hardware documentation and PlatformIO lesson:

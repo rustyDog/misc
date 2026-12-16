@@ -218,7 +218,7 @@ void initializeRgbDisplay() {
     abort();
   }
   lv_display_set_buffers(display, frameBuffer1, frameBuffer2, frameBufferSize,
-                         LV_DISPLAY_RENDER_MODE_DIRECT);
+                         LV_DISPLAY_RENDER_MODE_FULL);
   Serial.println("RGB display: LVGL framebuffers configured.");
 }
 

@@ -3,14 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10151c">
+  <meta name="theme-color" content="#101724">
   <title>Clock screen preview</title>
   <style>
     :root {
       color-scheme: dark;
       font-family: "Segoe UI", "Helvetica Neue", sans-serif;
-      background: #10151c;
-      color: #f4f1e9;
+      --background: #101724;
+      --foreground: #e7eefa;
+      --muted: #9aa8bb;
+      --accent: #ff9b56;
+      --rule: #29364a;
+      background: #0b111c;
+      color: var(--foreground);
       font-synthesis: none;
       text-rendering: optimizeLegibility;
     }
@@ -23,8 +28,8 @@
       display: grid;
       place-items: center;
       background:
-        radial-gradient(ellipse at 18% 0%, rgba(201, 143, 72, .12), transparent 38rem),
-        #10151c;
+        radial-gradient(ellipse at 18% 0%, rgba(255, 155, 86, .08), transparent 38rem),
+        #0b111c;
     }
 
     .screen {
@@ -39,7 +44,7 @@
       position: relative;
       background:
         linear-gradient(115deg, rgba(255,255,255,.018), transparent 45%),
-        #151c24;
+        var(--background);
       border: 1px solid rgba(255,255,255,.07);
       border-radius: 22px;
       box-shadow: 0 34px 100px rgba(0,0,0,.5);
@@ -53,7 +58,7 @@
     .footer { justify-content: space-between; }
 
     .eyebrow, .footer-label {
-      color: #929ca7;
+      color: var(--muted);
       font-size: 10px;
       font-weight: 600;
       letter-spacing: .16em;
@@ -81,7 +86,7 @@
     }
 
     .seconds {
-      color: #d5a35e;
+      color: var(--accent);
       font-size: clamp(23px, 3.2vw, 39px);
       font-weight: 350;
       letter-spacing: -.03em;
@@ -89,7 +94,7 @@
     }
 
     .ampm {
-      color: #aab2bb;
+      color: var(--muted);
       font-size: 15px;
       font-weight: 600;
       letter-spacing: .15em;
@@ -98,13 +103,13 @@
 
     .date-line {
       margin-top: 19px;
-      color: #c7cbd0;
+      color: var(--accent);
       font-size: clamp(13px, 1.55vw, 19px);
       font-weight: 450;
       letter-spacing: .045em;
     }
 
-    .date-line span { color: #d5a35e; margin-right: 11px; }
+    .date-line span { color: var(--accent); margin-right: 11px; }
 
     .side-panel {
       width: 28%;
@@ -114,11 +119,11 @@
       flex-direction: column;
       justify-content: center;
       padding: 5% 0 5% 5%;
-      border-left: 1px solid rgba(255,255,255,.1);
+      border-left: 1px solid var(--rule);
     }
 
     .side-heading {
-      color: #929ca7;
+      color: var(--muted);
       font-size: 10px;
       font-weight: 600;
       letter-spacing: .16em;
@@ -127,7 +132,7 @@
 
     .weekday {
       margin-top: 13px;
-      color: #f4f1e9;
+      color: var(--foreground);
       font-size: clamp(24px, 3.2vw, 39px);
       font-weight: 350;
       letter-spacing: -.035em;
@@ -135,16 +140,16 @@
 
     .calendar-date {
       margin-top: 4px;
-      color: #d5a35e;
+      color: var(--accent);
       font-size: clamp(15px, 1.75vw, 21px);
       font-weight: 450;
     }
 
-    .divider { height: 1px; margin: 23px 0 17px; background: rgba(255,255,255,.1); }
+    .divider { height: 1px; margin: 23px 0 17px; background: var(--rule); }
 
     .weather-value {
       margin-top: 8px;
-      color: #f4f1e9;
+      color: var(--foreground);
       font-size: clamp(28px, 3.2vw, 40px);
       font-weight: 350;
       letter-spacing: -.04em;
@@ -153,18 +158,18 @@
     .weather-copy {
       max-width: 220px;
       margin-top: 8px;
-      color: #929ca7;
+      color: var(--muted);
       font-size: 11px;
       line-height: 1.55;
     }
 
-    .footer { min-height: 38px; border-top: 1px solid rgba(255,255,255,.1); }
+    .footer { min-height: 38px; border-top: 1px solid var(--rule); }
 
     .footer-item { gap: 9px; }
 
     .footer-label { font-size: 9px; }
-    .footer-value { color: #c8cdd2; font-size: 11px; letter-spacing: .03em; }
-    .footer-note { color: #6f7a86; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
+    .footer-value { color: var(--foreground); font-size: 11px; letter-spacing: .03em; }
+    .footer-note { color: var(--muted); font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
 
     @media (max-width: 620px) {
       body { display: block; }
@@ -181,7 +186,7 @@
       .time { font-size: clamp(76px, 19vw, 120px); }
       .seconds { font-size: 24px; }
       .ampm { font-size: 12px; }
-      .side-panel { width: 100%; min-width: 0; padding: 20px 0 0; border-left: 0; border-top: 1px solid rgba(255,255,255,.1); }
+      .side-panel { width: 100%; min-width: 0; padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--rule); }
       .weekday { font-size: 29px; }
       .footer-note { display: none; }
     }

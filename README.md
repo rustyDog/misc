@@ -29,6 +29,13 @@ upscaling and does not rely on LVGL object scaling. The RGB display uses
 full-frame double buffering and flushes framebuffer cache changes before
 presenting them.
 
+For the display-glitch test, the clock hides seconds and redraws on minute
+changes. Weather and connection-status changes are shown on the next scheduled
+update; initial time synchronization or reconnection can trigger an additional
+update. The serial monitor reports each submitted RGB frame with its uptime.
+RGB scanout and weather fetching continue between redraws. The pixel clock is
+temporarily set to 16 MHz (previously 18 MHz) to test scanout stability.
+
 If the display remains on dashes, check the status in the upper-right corner and
 open PlatformIO's serial monitor at 115200 baud. `OFFLINE` means the board is
 not connected to Wi-Fi; `RETRYING NTP` means it is connected but has not received

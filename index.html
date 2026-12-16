@@ -85,14 +85,6 @@
       font-variant-numeric: tabular-nums;
     }
 
-    .seconds {
-      color: var(--accent);
-      font-size: clamp(23px, 3.2vw, 39px);
-      font-weight: 350;
-      letter-spacing: -.03em;
-      margin-left: 4px;
-    }
-
     .ampm {
       color: var(--muted);
       font-size: 15px;
@@ -184,7 +176,6 @@
       }
       .main { align-items: flex-start; flex-direction: column; justify-content: center; gap: 30px; padding: 10vh 0; }
       .time { font-size: clamp(76px, 19vw, 120px); }
-      .seconds { font-size: 24px; }
       .ampm { font-size: 12px; }
       .side-panel { width: 100%; min-width: 0; padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--rule); }
       .weekday { font-size: 29px; }
@@ -199,7 +190,6 @@
         <div class="eyebrow">The time, right now</div>
         <div class="clockline" aria-live="off">
           <span class="time" id="time">--:--</span>
-          <span class="seconds" id="seconds">--</span>
           <span class="ampm" id="ampm"></span>
         </div>
         <div class="date-line"><span>—</span><span id="date">Loading date…</span></div>
@@ -251,7 +241,6 @@
       const now = new Date();
       const parts = Object.fromEntries(timeFormatter.formatToParts(now).map(part => [part.type, part.value]));
       document.getElementById("time").textContent = `${parts.hour}:${parts.minute}`;
-      document.getElementById("seconds").textContent = String(now.getSeconds()).padStart(2, "0");
       document.getElementById("ampm").textContent = parts.dayPeriod || "";
       document.getElementById("date").textContent = dateFormatter.format(now);
       document.getElementById("weekday").textContent = weekdayFormatter.format(now);
@@ -289,8 +278,12 @@
       }
     }
 
-    updateClock();
-    window.setInterval(updateClock, 1000);
+    function scheduleClockUpdate() {
+      updateClock();
+      window.setTimeout(scheduleClockUpdate, 60000 - Date.now() % 60000);
+    }
+
+    scheduleClockUpdate();
     updateWeather();
     window.setInterval(updateWeather, 15 * 60 * 1000);
   </script>

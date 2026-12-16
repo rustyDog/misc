@@ -32,6 +32,7 @@ constexpr uint32_t kMuted = 0x9AA8BB;
 constexpr uint32_t kAccent = 0xFF9B56;
 constexpr uint32_t kRule = 0x29364A;
 constexpr unsigned long kNtpRetryIntervalMs = 30000;
+constexpr uint32_t kDisplayRefreshIntervalMs = 60000;
 constexpr uint32_t kWeatherRefreshIntervalMs = 15 * 60 * 1000;
 constexpr uint32_t kWeatherRetryIntervalMs = 2 * 60 * 1000;
 constexpr uint32_t kWeatherOfflineRetryIntervalMs = 30000;
@@ -42,7 +43,6 @@ WiFiManager wifiManager;
 portMUX_TYPE weatherMux = portMUX_INITIALIZER_UNLOCKED;
 lv_obj_t *syncStatusLabel = nullptr;
 lv_obj_t *timeLabel = nullptr;
-lv_obj_t *secondsLabel = nullptr;
 lv_obj_t *periodLabel = nullptr;
 lv_obj_t *dateLabel = nullptr;
 lv_obj_t *weekdayLabel = nullptr;
@@ -52,7 +52,9 @@ lv_obj_t *weatherStatusLabel = nullptr;
 bool ntpStarted = false;
 bool wifiWasConnected = false;
 bool timeHasSynced = false;
-int lastRenderedSecond = -1;
+time_t lastRenderedMinute = -1;
+uint32_t lastDisplayUpdate = 0;
+const char *syncStatusText = "CONNECTING";
 unsigned long lastWifiAttempt = 0;
 unsigned long lastNtpAttempt = 0;
 uint32_t lastWeatherRenderRevision = UINT32_MAX;
@@ -100,6 +102,7 @@ void displayFlush(lv_display_t *display, const lv_area_t *, uint8_t *pixels) {
           rgbPanel, 0, 0, kScreenWidth, kScreenHeight, pixels);
       if (drawError == ESP_OK) {
         xSemaphoreTake(vsyncSemaphore, pdMS_TO_TICKS(100));
+        Serial.printf("RGB frame submitted at %lu ms.\n", millis());
       } else {
         Serial.printf("RGB frame presentation failed: %s\n",
                       esp_err_to_name(drawError));
@@ -159,7 +162,7 @@ void initializeRgbDisplay() {
 
   esp_lcd_rgb_panel_config_t panelConfig = {};
   panelConfig.clk_src = LCD_CLK_SRC_DEFAULT;
-  panelConfig.timings.pclk_hz = 18000000;
+  panelConfig.timings.pclk_hz = 16000000;
   panelConfig.timings.h_res = kScreenWidth;
   panelConfig.timings.v_res = kScreenHeight;
   panelConfig.timings.hsync_pulse_width = 4;
@@ -246,22 +249,14 @@ void createRule(int x, int y, int width, int height) {
   lv_obj_set_style_pad_all(rule, 0, LV_PART_MAIN);
 }
 
-void positionClockSupplementLabels() {
+void positionClockPeriodLabel() {
   lv_obj_update_layout(timeLabel);
-  const int secondsX =
-      kClockLabelX + lv_obj_get_width(timeLabel) + 10;
   const int clockBaselineY =
       kClockLabelY + lv_font_clock_150.line_height -
       lv_font_clock_150.base_line;
-  const lv_font_t *secondsFont = lv_obj_get_style_text_font(
-      secondsLabel, LV_PART_MAIN);
   const lv_font_t *periodFont = lv_obj_get_style_text_font(
       periodLabel, LV_PART_MAIN);
-  lv_obj_set_pos(secondsLabel, secondsX,
-                 clockBaselineY -
-                     (secondsFont->line_height - secondsFont->base_line));
-  lv_obj_update_layout(secondsLabel);
-  lv_obj_set_pos(periodLabel, secondsX + lv_obj_get_width(secondsLabel) + 8,
+  lv_obj_set_pos(periodLabel, kClockLabelX + lv_obj_get_width(timeLabel) + 10,
                  clockBaselineY -
                      (periodFont->line_height - periodFont->base_line));
 }
@@ -282,11 +277,9 @@ void createClockUi() {
               &lv_font_montserrat_10, kMuted);
   timeLabel = createLabel("--:--", kClockLabelX, kClockLabelY, 0,
                           &lv_font_clock_150, kForeground);
-  secondsLabel = createLabel("--", 0, 237, 70,
-                             &lv_font_montserrat_24, kAccent);
   periodLabel = createLabel("", 0, 249, 60,
                             &lv_font_montserrat_14, kMuted);
-  positionClockSupplementLabels();
+  positionClockPeriodLabel();
   dateLabel = createLabel("- Waiting for network time", 43, 318, 480,
                           &lv_font_montserrat_14, kAccent);
 
@@ -325,33 +318,30 @@ void updateClock(const struct tm &localTime) {
   }
 
   char timeText[8];
-  char secondsText[4];
   char periodText[3];
   char formattedDate[48];
   char dateText[52];
   char weekday[16];
   char calendarDate[32];
   snprintf(timeText, sizeof(timeText), "%d:%02d", hour, localTime.tm_min);
-  snprintf(secondsText, sizeof(secondsText), "%02d", localTime.tm_sec);
   snprintf(periodText, sizeof(periodText), "%s", localTime.tm_hour < 12 ? "AM" : "PM");
   strftime(formattedDate, sizeof(formattedDate), "%A, %B %d, %Y", &localTime);
   snprintf(dateText, sizeof(dateText), "- %s", formattedDate);
   strftime(weekday, sizeof(weekday), "%A", &localTime);
   strftime(calendarDate, sizeof(calendarDate), "%B %d, %Y", &localTime);
   lv_label_set_text(timeLabel, timeText);
-  lv_label_set_text(secondsLabel, secondsText);
   lv_label_set_text(periodLabel, periodText);
   lv_label_set_text(dateLabel, dateText);
   lv_label_set_text(weekdayLabel, weekday);
   lv_label_set_text(calendarDateLabel, calendarDate);
-  positionClockSupplementLabels();
+  positionClockPeriodLabel();
   Serial.printf("Clock display update: %s %s (label=%s, width=%ld)\n",
                 timeText, periodText, lv_label_get_text(timeLabel),
                 static_cast<long>(lv_obj_get_width(timeLabel)));
 }
 
 void setSyncStatus(const char *text) {
-  lv_label_set_text(syncStatusLabel, text);
+  syncStatusText = text;
 }
 
 bool weatherLocationConfigured() {
@@ -557,6 +547,7 @@ void setup() {
   createClockUi();
   Serial.println("Clock setup: rendering initial screen.");
   lv_timer_handler();
+  lastDisplayUpdate = millis();
   Serial.println("Clock setup: initial screen rendered.");
 
   const BaseType_t weatherTaskCreated =
@@ -574,12 +565,14 @@ void setup() {
 }
 
 void loop() {
+  bool timeValid = false;
+  bool refreshDisplay = false;
   if (WiFi.status() != WL_CONNECTED) {
     if (wifiWasConnected) {
       wifiWasConnected = false;
       ntpStarted = false;
       timeHasSynced = false;
-      lastRenderedSecond = -1;
+      lastRenderedMinute = -1;
       setSyncStatus("OFFLINE");
       Serial.println("Wi-Fi disconnected.");
     }
@@ -592,7 +585,7 @@ void loop() {
       wifiWasConnected = true;
       ntpStarted = false;
       timeHasSynced = false;
-      lastRenderedSecond = -1;
+      lastRenderedMinute = -1;
       setSyncStatus("SYNCING TIME");
       beginTimeSync();
     }
@@ -603,7 +596,7 @@ void loop() {
     const time_t now = time(nullptr);
     struct tm localTime;
     if (localtime_r(&now, &localTime) != nullptr) {
-      const bool timeValid = localTime.tm_year >= (2022 - 1900);
+      timeValid = localTime.tm_year >= (2022 - 1900);
       if (timeValid) {
         if (!timeHasSynced) {
           timeHasSynced = true;
@@ -616,20 +609,29 @@ void loop() {
         beginTimeSync();
       }
 
-      if (localTime.tm_sec != lastRenderedSecond) {
-        lastRenderedSecond = localTime.tm_sec;
-        if (timeValid) {
+      if (timeValid) {
+        const time_t currentMinute = now / 60;
+        if (currentMinute != lastRenderedMinute) {
+          lastRenderedMinute = currentMinute;
           updateClock(localTime);
-        } else {
-          lv_label_set_text(timeLabel, "--:--");
-          lv_label_set_text(secondsLabel, "--");
-          lv_label_set_text(dateLabel, "- Waiting for network time");
+          refreshDisplay = true;
         }
       }
     }
   }
 
-  renderWeatherPanel();
+  if (!timeValid && millis() - lastDisplayUpdate >= kDisplayRefreshIntervalMs) {
+    refreshDisplay = true;
+    if (WiFi.status() == WL_CONNECTED) {
+      lv_label_set_text(timeLabel, "--:--");
+      lv_label_set_text(dateLabel, "- Waiting for network time");
+    }
+  }
+  if (refreshDisplay) {
+    lastDisplayUpdate = millis();
+    lv_label_set_text(syncStatusLabel, syncStatusText);
+    renderWeatherPanel();
+  }
   lv_timer_handler();
   delay(5);
 }

@@ -8,6 +8,7 @@
 #include <esp_http_client.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_rgb.h>
+#include <esp_sntp.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <lvgl.h>
@@ -304,6 +305,7 @@ void createClockUi() {
 }
 
 void beginTimeSync() {
+  esp_sntp_set_sync_status(SNTP_SYNC_STATUS_RESET);
   configTzTime(CLOCK_TIMEZONE, "time.google.com", "pool.ntp.org",
                "time.cloudflare.com");
   ntpStarted = true;
@@ -565,20 +567,29 @@ void setup() {
 }
 
 void loop() {
-  bool timeValid = false;
+  const time_t now = time(nullptr);
+  struct tm localTime;
+  const bool timeValid = localtime_r(&now, &localTime) != nullptr &&
+                         localTime.tm_year >= (2022 - 1900);
   bool refreshDisplay = false;
   if (WiFi.status() != WL_CONNECTED) {
     if (wifiWasConnected) {
       wifiWasConnected = false;
       ntpStarted = false;
       timeHasSynced = false;
-      lastRenderedMinute = -1;
       setSyncStatus("OFFLINE");
+      refreshDisplay = true;
       Serial.println("Wi-Fi disconnected.");
     }
     if (millis() - lastWifiAttempt >= 30000) {
       lastWifiAttempt = millis();
-      connectToWifi();
+      if (timeValid) {
+        if (!WiFi.enableSTA(true) || !WiFi.reconnect()) {
+          Serial.println("Wi-Fi reconnect request failed; retrying.");
+        }
+      } else {
+        connectToWifi();
+      }
     }
   } else {
     if (!wifiWasConnected) {
@@ -588,35 +599,32 @@ void loop() {
       lastRenderedMinute = -1;
       setSyncStatus("SYNCING TIME");
       beginTimeSync();
+      refreshDisplay = true;
     }
     if (!ntpStarted) {
       beginTimeSync();
     }
 
-    const time_t now = time(nullptr);
-    struct tm localTime;
-    if (localtime_r(&now, &localTime) != nullptr) {
-      timeValid = localTime.tm_year >= (2022 - 1900);
-      if (timeValid) {
-        if (!timeHasSynced) {
-          timeHasSynced = true;
-          setSyncStatus("TIME SYNCED");
-          Serial.println("NTP time synchronized.");
-        }
-      } else if (millis() - lastNtpAttempt >= kNtpRetryIntervalMs) {
-        setSyncStatus("RETRYING NTP");
-        Serial.println("NTP time not received; restarting sync with fallback servers.");
-        beginTimeSync();
-      }
+    if (esp_sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
+      timeHasSynced = true;
+      setSyncStatus("TIME SYNCED");
+      refreshDisplay = true;
+      Serial.println("NTP time synchronized.");
+    } else if (!timeHasSynced &&
+               millis() - lastNtpAttempt >= kNtpRetryIntervalMs) {
+      setSyncStatus("RETRYING NTP");
+      refreshDisplay = true;
+      Serial.println("NTP time not received; restarting sync with fallback servers.");
+      beginTimeSync();
+    }
+  }
 
-      if (timeValid) {
-        const time_t currentMinute = now / 60;
-        if (currentMinute != lastRenderedMinute) {
-          lastRenderedMinute = currentMinute;
-          updateClock(localTime);
-          refreshDisplay = true;
-        }
-      }
+  if (timeValid) {
+    const time_t currentMinute = now / 60;
+    if (currentMinute != lastRenderedMinute) {
+      lastRenderedMinute = currentMinute;
+      updateClock(localTime);
+      refreshDisplay = true;
     }
   }
 

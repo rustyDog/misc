@@ -18,12 +18,14 @@
 #include "clock_config.h"
 
 extern const lv_font_t lv_font_clock_190;
+extern const lv_font_t lv_font_temperature_70;
 
 namespace {
 constexpr int kScreenWidth = 800;
 constexpr int kScreenHeight = 480;
 constexpr int kClockLabelX = 43;
 constexpr int kClockLabelY = 124;
+constexpr int kTemperatureLabelWidth = 190;
 constexpr int kI2cSda = 15;
 constexpr int kI2cScl = 16;
 constexpr uint8_t kBacklightAddress = 0x30;
@@ -279,9 +281,10 @@ void createClockUi() {
   createRule(594, 232, 163, 1);
   createLabel("OUTSIDE NOW", 594, 250, 160,
               &lv_font_montserrat_10, kMuted);
-  outsideTemperatureLabel = createLabel("--\xC2\xB0" "F", 594, 272, 160,
-                                        &lv_font_montserrat_26, kForeground);
-  weatherStatusLabel = createLabel("LOCATION NEEDED", 594, 309, 160,
+  outsideTemperatureLabel = createLabel("--\xC2\xB0" "F", 594, 271,
+                                        kTemperatureLabelWidth,
+                                        &lv_font_temperature_70, kForeground);
+  weatherStatusLabel = createLabel("LOCATION NEEDED", 594, 338, 160,
                                    &lv_font_montserrat_10, kMuted);
 
   createLabel("DISPLAY", 43, 421, 60, &lv_font_montserrat_10, kMuted);
@@ -371,14 +374,25 @@ void renderWeatherPanel() {
   }
   lastWeatherRenderRevision = snapshot.revision;
 
+  char temperatureText[16];
   if (snapshot.hasTemperature) {
-    char temperatureText[16];
     snprintf(temperatureText, sizeof(temperatureText), "%.0f\xC2\xB0" "F",
              snapshot.temperatureFahrenheit);
-    lv_label_set_text(outsideTemperatureLabel, temperatureText);
   } else {
-    lv_label_set_text(outsideTemperatureLabel, "--\xC2\xB0" "F");
+    snprintf(temperatureText, sizeof(temperatureText), "--\xC2\xB0" "F");
   }
+  const lv_font_t *temperatureFont = &lv_font_temperature_70;
+  if (lv_text_get_width(temperatureText, strlen(temperatureText),
+                        temperatureFont, 0) > kTemperatureLabelWidth) {
+    temperatureFont = &lv_font_montserrat_48;
+    if (lv_text_get_width(temperatureText, strlen(temperatureText),
+                          temperatureFont, 0) > kTemperatureLabelWidth) {
+      temperatureFont = &lv_font_montserrat_26;
+    }
+  }
+  lv_obj_set_style_text_font(outsideTemperatureLabel, temperatureFont,
+                             LV_PART_MAIN);
+  lv_label_set_text(outsideTemperatureLabel, temperatureText);
 
   const char *statusText = "NO WEATHER DATA";
   switch (snapshot.status) {

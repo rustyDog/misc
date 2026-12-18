@@ -142,10 +142,14 @@
     .weather-value {
       margin-top: 8px;
       color: var(--foreground);
-      font-size: clamp(28px, 3.2vw, 40px);
+      font-size: clamp(48px, 8.75vw, 90px);
       font-weight: 350;
       letter-spacing: -.04em;
+      white-space: nowrap;
     }
+
+    .weather-value.compact { font-size: clamp(32px, 6vw, 62px); }
+    .weather-value.small { font-size: clamp(20px, 3.25vw, 34px); }
 
     .weather-copy {
       max-width: 220px;
@@ -246,6 +250,17 @@
       document.getElementById("calendar-date").textContent = calendarFormatter.format(now);
     }
 
+    function fitWeatherTemperature() {
+      const label = document.getElementById("weather-temperature");
+      label.classList.remove("compact", "small");
+      if (label.scrollWidth > label.clientWidth) {
+        label.classList.add("compact");
+        if (label.scrollWidth > label.clientWidth) {
+          label.classList.replace("compact", "small");
+        }
+      }
+    }
+
     async function updateWeather() {
       const url = new URL("https://api.open-meteo.com/v1/forecast");
       url.search = new URLSearchParams({
@@ -268,6 +283,7 @@
         }
         document.getElementById("weather-temperature").textContent =
           `${Math.round(temperature)}°F`;
+        fitWeatherTemperature();
         document.getElementById("weather-status").textContent =
           "OPEN-METEO · CURRENT";
       } catch (error) {
@@ -283,6 +299,8 @@
     }
 
     scheduleClockUpdate();
+    fitWeatherTemperature();
+    window.addEventListener("resize", fitWeatherTemperature);
     updateWeather();
     window.setInterval(updateWeather, 15 * 60 * 1000);
   </script>

@@ -28,6 +28,8 @@ from the bundled font at its final size, so it avoids blurring from bitmap
 upscaling and does not rely on LVGL object scaling. The RGB display uses
 full-frame double buffering and flushes framebuffer cache changes before
 presenting them.
+The outside temperature uses a directly rasterized 70 px font when it fits;
+longer readings use smaller fonts to remain within the panel.
 
 For the display-glitch test, the clock hides seconds and redraws on minute
 changes. Weather changes are shown on the next scheduled update; connection

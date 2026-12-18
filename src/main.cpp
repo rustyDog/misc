@@ -17,13 +17,13 @@
 
 #include "clock_config.h"
 
-extern const lv_font_t lv_font_clock_150;
+extern const lv_font_t lv_font_clock_190;
 
 namespace {
 constexpr int kScreenWidth = 800;
 constexpr int kScreenHeight = 480;
 constexpr int kClockLabelX = 43;
-constexpr int kClockLabelY = 157;
+constexpr int kClockLabelY = 124;
 constexpr int kI2cSda = 15;
 constexpr int kI2cScl = 16;
 constexpr uint8_t kBacklightAddress = 0x30;
@@ -250,18 +250,6 @@ void createRule(int x, int y, int width, int height) {
   lv_obj_set_style_pad_all(rule, 0, LV_PART_MAIN);
 }
 
-void positionClockPeriodLabel() {
-  lv_obj_update_layout(timeLabel);
-  const int clockBaselineY =
-      kClockLabelY + lv_font_clock_150.line_height -
-      lv_font_clock_150.base_line;
-  const lv_font_t *periodFont = lv_obj_get_style_text_font(
-      periodLabel, LV_PART_MAIN);
-  lv_obj_set_pos(periodLabel, kClockLabelX + lv_obj_get_width(timeLabel) + 10,
-                 clockBaselineY -
-                     (periodFont->line_height - periodFont->base_line));
-}
-
 void createClockUi() {
   lv_obj_t *screen = lv_screen_active();
   lv_obj_set_style_bg_color(screen, lv_color_hex(kBackground), LV_PART_MAIN);
@@ -274,13 +262,12 @@ void createClockUi() {
 
   createRule(558, 66, 1, 322);
   createRule(43, 409, 714, 1);
-  createLabel("THE TIME, RIGHT NOW", 43, 145, 330,
+  createLabel("THE TIME, RIGHT NOW", 43, 105, 330,
               &lv_font_montserrat_10, kMuted);
   timeLabel = createLabel("--:--", kClockLabelX, kClockLabelY, 0,
-                          &lv_font_clock_150, kForeground);
-  periodLabel = createLabel("", 0, 249, 60,
+                          &lv_font_clock_190, kForeground);
+  periodLabel = createLabel("", 480, 102, 60,
                             &lv_font_montserrat_14, kMuted);
-  positionClockPeriodLabel();
   dateLabel = createLabel("- Waiting for network time", 43, 318, 480,
                           &lv_font_montserrat_14, kAccent);
 
@@ -336,7 +323,7 @@ void updateClock(const struct tm &localTime) {
   lv_label_set_text(dateLabel, dateText);
   lv_label_set_text(weekdayLabel, weekday);
   lv_label_set_text(calendarDateLabel, calendarDate);
-  positionClockPeriodLabel();
+  lv_obj_update_layout(timeLabel);
   Serial.printf("Clock display update: %s %s (label=%s, width=%ld)\n",
                 timeText, periodText, lv_label_get_text(timeLabel),
                 static_cast<long>(lv_obj_get_width(timeLabel)));

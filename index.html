@@ -73,12 +73,12 @@
 
     .time-panel { flex: 1; min-width: 0; }
 
-    .eyebrow { margin-bottom: 12px; }
+    .eyebrow { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
 
     .clockline { align-items: baseline; gap: 14px; white-space: nowrap; }
 
     .time {
-      font-size: clamp(120px, 18.75vw, 180px);
+      font-size: clamp(120px, 23.75vw, 240px);
       font-weight: 250;
       letter-spacing: -.085em;
       line-height: .96;
@@ -187,10 +187,9 @@
   <main class="screen" aria-label="Clock screen preview">
     <section class="main">
       <div class="time-panel">
-        <div class="eyebrow">The time, right now</div>
+        <div class="eyebrow">The time, right now <span class="ampm" id="ampm"></span></div>
         <div class="clockline" aria-live="off">
           <span class="time" id="time">--:--</span>
-          <span class="ampm" id="ampm"></span>
         </div>
         <div class="date-line"><span>—</span><span id="date">Loading date…</span></div>
       </div>

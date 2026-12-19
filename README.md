@@ -59,6 +59,13 @@ yet available after startup, the backlight remains at its startup level until
 the clock synchronizes. If sunrise cannot be calculated for the configured
 location, the current brightness is retained and a message is logged.
 
+After startup and Wi-Fi setup, swipe vertically on the screen to adjust the
+backlight: toward the top for full brightness, toward the bottom to turn it
+off. Swipe upward again to restore the backlight. A manual adjustment lasts
+until the next scheduled change at sunrise or 11:30 p.m.; it also works while
+Wi-Fi is offline. Touch operation at zero brightness needs verification on
+the physical display.
+
 ## Printable stands
 
 `clock_stand.scad` is a freestanding cradle; print two copies for the display.

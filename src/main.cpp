@@ -15,6 +15,7 @@
 #include <math.h>
 #include <time.h>
 
+#include "brightness.h"
 #include "clock_config.h"
 #include "sunrise.h"
 
@@ -30,6 +31,8 @@ constexpr int kTemperatureLabelWidth = 190;
 constexpr int kI2cSda = 15;
 constexpr int kI2cScl = 16;
 constexpr uint8_t kBacklightAddress = 0x30;
+constexpr uint8_t kTouchAddress = 0x5D;
+constexpr uint16_t kTouchStatusRegister = 0x814E;
 constexpr uint32_t kBackground = 0x101724;
 constexpr uint32_t kForeground = 0xE7EEFA;
 constexpr uint32_t kMuted = 0x9AA8BB;
@@ -41,8 +44,9 @@ constexpr uint32_t kWeatherRefreshIntervalMs = 15 * 60 * 1000;
 constexpr uint32_t kWeatherRetryIntervalMs = 2 * 60 * 1000;
 constexpr uint32_t kWeatherOfflineRetryIntervalMs = 30000;
 constexpr uint32_t kBacklightRetryIntervalMs = 30000;
+constexpr uint32_t kTouchPollIntervalMs = 20;
+constexpr uint32_t kTouchErrorRetryIntervalMs = 1000;
 constexpr uint8_t kDayBacklight = 0;
-constexpr uint8_t kNightBacklight = 220;
 
 esp_lcd_panel_handle_t rgbPanel = nullptr;
 SemaphoreHandle_t vsyncSemaphore = nullptr;
@@ -65,9 +69,15 @@ const char *syncStatusText = "CONNECTING";
 unsigned long lastWifiAttempt = 0;
 unsigned long lastNtpAttempt = 0;
 uint32_t lastWeatherRenderRevision = UINT32_MAX;
+BrightnessControl brightness;
 int appliedBacklight = -1;
 uint32_t lastBacklightFailure = 0;
 bool backlightRetryPending = false;
+uint32_t lastTouchPoll = 0;
+uint32_t lastTouchFailure = 0;
+bool touchRetryPending = false;
+bool ignoreTouchUntilRelease = false;
+int touchTrackId = -1;
 int sunriseYear = -1;
 int sunriseDay = -1;
 time_t todaySunrise = 0;
@@ -160,7 +170,7 @@ void resetBoardController() {
 void initializeBoardController() {
   delay(50);
   for (int attempt = 0; attempt < 30; ++attempt) {
-    if (i2cAddressFound(kBacklightAddress) && i2cAddressFound(0x5D)) {
+    if (i2cAddressFound(kBacklightAddress) && i2cAddressFound(kTouchAddress)) {
       if (sendBoardCommand(kDayBacklight)) {
         appliedBacklight = kDayBacklight;
       }
@@ -393,7 +403,7 @@ bool findLocalSunrise(const struct tm &localTime, time_t *sunrise) {
   return false;
 }
 
-void updateBacklight(time_t now, const struct tm &localTime) {
+void updateBacklightSchedule(time_t now, const struct tm &localTime) {
   if (sunriseYear != localTime.tm_year || sunriseDay != localTime.tm_yday) {
     sunriseYear = localTime.tm_year;
     sunriseDay = localTime.tm_yday;
@@ -412,10 +422,12 @@ void updateBacklight(time_t now, const struct tm &localTime) {
   if (!sunriseAvailable) {
     return;
   }
-  const uint8_t desired = shouldDimAtNight(localTime.tm_hour, localTime.tm_min,
-                                           now, todaySunrise)
-                              ? kNightBacklight
-                              : kDayBacklight;
+  brightness.updateSchedule(shouldDimAtNight(localTime.tm_hour, localTime.tm_min,
+                                             now, todaySunrise));
+}
+
+void applyBacklight() {
+  const uint8_t desired = brightness.desired();
   if (appliedBacklight == desired) {
     backlightRetryPending = false;
     return;
@@ -432,6 +444,99 @@ void updateBacklight(time_t now, const struct tm &localTime) {
     lastBacklightFailure = millis();
     backlightRetryPending = true;
   }
+}
+
+bool readTouchRegister(uint16_t reg, uint8_t *buffer, size_t length) {
+  Wire.beginTransmission(kTouchAddress);
+  Wire.write(static_cast<uint8_t>(reg >> 8));
+  Wire.write(static_cast<uint8_t>(reg));
+  const uint8_t error = Wire.endTransmission(false);
+  if (error != 0) {
+    Serial.printf("GT911 register read failed: I2C error %u.\n", error);
+    return false;
+  }
+  const size_t received = Wire.requestFrom(kTouchAddress, length);
+  if (received != length) {
+    Serial.printf("GT911 register read incomplete: %u of %u bytes.\n",
+                  static_cast<unsigned>(received), static_cast<unsigned>(length));
+    while (Wire.available()) {
+      Wire.read();
+    }
+    return false;
+  }
+  for (size_t i = 0; i < length; ++i) {
+    buffer[i] = static_cast<uint8_t>(Wire.read());
+  }
+  return true;
+}
+
+bool clearTouchStatus() {
+  Wire.beginTransmission(kTouchAddress);
+  Wire.write(static_cast<uint8_t>(kTouchStatusRegister >> 8));
+  Wire.write(static_cast<uint8_t>(kTouchStatusRegister));
+  Wire.write(static_cast<uint8_t>(0));
+  const uint8_t error = Wire.endTransmission();
+  if (error != 0) {
+    Serial.printf("GT911 status clear failed: I2C error %u.\n", error);
+    return false;
+  }
+  return true;
+}
+
+void pollTouch() {
+  const uint32_t now = millis();
+  if (touchRetryPending && now - lastTouchFailure < kTouchErrorRetryIntervalMs) {
+    return;
+  }
+  if (now - lastTouchPoll < kTouchPollIntervalMs) {
+    return;
+  }
+  lastTouchPoll = now;
+  uint8_t status;
+  uint8_t point[5];
+  if (!readTouchRegister(kTouchStatusRegister, &status, 1)) {
+    touchRetryPending = true;
+  } else if ((status & 0x80) == 0) {
+    touchRetryPending = false;
+    return;
+  } else {
+    const uint8_t count = status & 0x0F;
+    if (count == 1 &&
+        !readTouchRegister(kTouchStatusRegister + 1, point, sizeof(point))) {
+      touchRetryPending = true;
+    } else if (!clearTouchStatus()) {
+      touchRetryPending = true;
+    } else {
+      touchRetryPending = false;
+      if (count == 0) {
+        brightness.release();
+        touchTrackId = -1;
+        ignoreTouchUntilRelease = false;
+      } else if (count != 1) {
+        brightness.release();
+        touchTrackId = -1;
+        ignoreTouchUntilRelease = true;
+      } else if (!ignoreTouchUntilRelease) {
+        const int id = point[0] & 0x0F;
+        const int x = point[1] | (point[2] << 8);
+        const int y = point[3] | (point[4] << 8);
+        if (x > kScreenWidth || y > kScreenHeight ||
+            (touchTrackId >= 0 && id != touchTrackId)) {
+          Serial.println("GT911 touch coordinates or tracking ID invalid.");
+          brightness.release();
+          touchTrackId = -1;
+          ignoreTouchUntilRelease = true;
+        } else {
+          touchTrackId = id;
+          brightness.touch(x, y);
+        }
+      }
+      return;
+    }
+  }
+  lastTouchFailure = now;
+  brightness.release();
+  touchTrackId = -1;
 }
 
 void setWeatherStatus(WeatherStatus status) {
@@ -712,7 +817,7 @@ void loop() {
   }
 
   if (timeValid) {
-    updateBacklight(now, localTime);
+    updateBacklightSchedule(now, localTime);
     const time_t currentMinute = now / 60;
     if (currentMinute != lastRenderedMinute) {
       lastRenderedMinute = currentMinute;
@@ -720,6 +825,9 @@ void loop() {
       refreshDisplay = true;
     }
   }
+
+  pollTouch();
+  applyBacklight();
 
   if (!timeValid && millis() - lastDisplayUpdate >= kDisplayRefreshIntervalMs) {
     refreshDisplay = true;

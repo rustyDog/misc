@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+int brightnessPercentage(uint8_t command);
+
 class BrightnessControl {
  public:
   void updateSchedule(bool night);

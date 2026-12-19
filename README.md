@@ -32,9 +32,9 @@ The outside temperature uses a directly rasterized 70 px font when it fits;
 longer readings use smaller fonts to remain within the panel.
 
 For the display-glitch test, the clock hides seconds and redraws on minute
-changes. Weather changes are shown on the next scheduled update; connection
-and time-sync status changes can trigger an additional update. The serial
-monitor reports each submitted RGB frame with its uptime.
+changes. Weather changes are shown on the next scheduled update; connection,
+time-sync status, and touch brightness feedback can trigger additional updates.
+The serial monitor reports each submitted RGB frame with its uptime.
 RGB scanout and weather fetching continue between redraws. The pixel clock is
 temporarily set to 16 MHz (previously 18 MHz) to test scanout stability.
 
@@ -61,7 +61,9 @@ location, the current brightness is retained and a message is logged.
 
 After startup and Wi-Fi setup, swipe vertically on the screen to adjust the
 backlight: toward the top for full brightness, toward the bottom to turn it
-off. Swipe upward again to restore the backlight. A manual adjustment lasts
+off. A bubble near your finger shows the current brightness while touching and
+disappears on release. At 0% the backlight is off, so the bubble is not visible;
+swipe upward again to restore it. A manual adjustment lasts
 until the next scheduled change at sunrise or 11:30 p.m.; it also works while
 Wi-Fi is offline. Touch operation at zero brightness needs verification on
 the physical display.

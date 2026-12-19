@@ -4,6 +4,14 @@
 #include <assert.h>
 
 int main() {
+  assert(brightnessPercentage(0) == 100);
+  assert(brightnessPercentage(220) == 11);
+  assert(brightnessPercentage(244) == 1);
+  assert(brightnessPercentage(245) == 0);
+  for (int command = 1; command <= 245; ++command) {
+    assert(brightnessPercentage(command) <= brightnessPercentage(command - 1));
+  }
+
   BrightnessControl brightness;
   brightness.updateSchedule(false);
   assert(brightness.desired() == 0);

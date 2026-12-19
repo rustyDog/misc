@@ -16,6 +16,7 @@
 #include <time.h>
 
 #include "brightness.h"
+#include "brightness_bubble.h"
 #include "clock_config.h"
 #include "sunrise.h"
 
@@ -70,6 +71,7 @@ unsigned long lastWifiAttempt = 0;
 unsigned long lastNtpAttempt = 0;
 uint32_t lastWeatherRenderRevision = UINT32_MAX;
 BrightnessControl brightness;
+BrightnessBubble brightnessBubble;
 int appliedBacklight = -1;
 uint32_t lastBacklightFailure = 0;
 bool backlightRetryPending = false;
@@ -78,6 +80,9 @@ uint32_t lastTouchFailure = 0;
 bool touchRetryPending = false;
 bool ignoreTouchUntilRelease = false;
 int touchTrackId = -1;
+bool touchActive = false;
+int touchX = 0;
+int touchY = 0;
 int sunriseYear = -1;
 int sunriseDay = -1;
 time_t todaySunrise = 0;
@@ -317,6 +322,7 @@ void createClockUi() {
   createLabel("ESP32 CLOCK", 352, 421, 150, &lv_font_montserrat_10, kMuted);
   createLabel("FORMAT", 665, 421, 65, &lv_font_montserrat_10, kMuted);
   createLabel("12-HOUR", 716, 420, 90, &lv_font_montserrat_12, kForeground);
+  brightnessBubble.create(screen);
 }
 
 void beginTimeSync() {
@@ -510,10 +516,12 @@ void pollTouch() {
       touchRetryPending = false;
       if (count == 0) {
         brightness.release();
+        touchActive = false;
         touchTrackId = -1;
         ignoreTouchUntilRelease = false;
       } else if (count != 1) {
         brightness.release();
+        touchActive = false;
         touchTrackId = -1;
         ignoreTouchUntilRelease = true;
       } else if (!ignoreTouchUntilRelease) {
@@ -524,11 +532,15 @@ void pollTouch() {
             (touchTrackId >= 0 && id != touchTrackId)) {
           Serial.println("GT911 touch coordinates or tracking ID invalid.");
           brightness.release();
+          touchActive = false;
           touchTrackId = -1;
           ignoreTouchUntilRelease = true;
         } else {
           touchTrackId = id;
           brightness.touch(x, y);
+          touchX = x;
+          touchY = y;
+          touchActive = true;
         }
       }
       return;
@@ -536,6 +548,7 @@ void pollTouch() {
   }
   lastTouchFailure = now;
   brightness.release();
+  touchActive = false;
   touchTrackId = -1;
 }
 
@@ -828,6 +841,7 @@ void loop() {
 
   pollTouch();
   applyBacklight();
+  brightnessBubble.update(touchActive, touchX, touchY, appliedBacklight, millis());
 
   if (!timeValid && millis() - lastDisplayUpdate >= kDisplayRefreshIntervalMs) {
     refreshDisplay = true;

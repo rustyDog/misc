@@ -22,6 +22,14 @@ uint8_t commandForY(int y) {
 }
 }  // namespace
 
+int brightnessPercentage(uint8_t command) {
+  if (command >= kBacklightOffCommand) {
+    return 0;
+  }
+  return 1 + ((kMinimumBrightnessCommand - command) * 99 +
+              kMinimumBrightnessCommand / 2) / kMinimumBrightnessCommand;
+}
+
 void BrightnessControl::updateSchedule(bool night) {
   if (!scheduleKnown_ || night != scheduledNight_) {
     if (scheduleKnown_) {

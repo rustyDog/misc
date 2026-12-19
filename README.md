@@ -51,6 +51,14 @@ The default time zone is US Central, including daylight-saving changes. Change
 `CLOCK_TIMEZONE` in `include/clock_config.h` if the clock will be used in a
 different time zone.
 
+The backlight dims to level 220 at 11:30 p.m. local time and returns to full
+brightness at the calculated local sunrise. Sunrise is calculated from the
+weather coordinates without internet access after time has been set. The result
+is approximate and can differ slightly from observed sunrise. If time is not
+yet available after startup, the backlight remains at its startup level until
+the clock synchronizes. If sunrise cannot be calculated for the configured
+location, the current brightness is retained and a message is logged.
+
 ## Printable stands
 
 `clock_stand.scad` is a freestanding cradle; print two copies for the display.

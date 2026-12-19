@@ -16,6 +16,7 @@
 #include <time.h>
 
 #include "clock_config.h"
+#include "sunrise.h"
 
 extern const lv_font_t lv_font_clock_190;
 extern const lv_font_t lv_font_temperature_70;
@@ -39,6 +40,9 @@ constexpr uint32_t kDisplayRefreshIntervalMs = 60000;
 constexpr uint32_t kWeatherRefreshIntervalMs = 15 * 60 * 1000;
 constexpr uint32_t kWeatherRetryIntervalMs = 2 * 60 * 1000;
 constexpr uint32_t kWeatherOfflineRetryIntervalMs = 30000;
+constexpr uint32_t kBacklightRetryIntervalMs = 30000;
+constexpr uint8_t kDayBacklight = 0;
+constexpr uint8_t kNightBacklight = 220;
 
 esp_lcd_panel_handle_t rgbPanel = nullptr;
 SemaphoreHandle_t vsyncSemaphore = nullptr;
@@ -61,6 +65,13 @@ const char *syncStatusText = "CONNECTING";
 unsigned long lastWifiAttempt = 0;
 unsigned long lastNtpAttempt = 0;
 uint32_t lastWeatherRenderRevision = UINT32_MAX;
+int appliedBacklight = -1;
+uint32_t lastBacklightFailure = 0;
+bool backlightRetryPending = false;
+int sunriseYear = -1;
+int sunriseDay = -1;
+time_t todaySunrise = 0;
+bool sunriseAvailable = false;
 
 enum class WeatherStatus : uint8_t {
   LOCATION_REQUIRED,
@@ -124,13 +135,15 @@ bool i2cAddressFound(uint8_t address) {
   return Wire.endTransmission() == 0;
 }
 
-void sendBoardCommand(uint8_t command) {
+bool sendBoardCommand(uint8_t command) {
   Wire.beginTransmission(kBacklightAddress);
   Wire.write(command);
   const uint8_t error = Wire.endTransmission();
   if (error != 0) {
     Serial.printf("Board controller I2C command failed: %u\n", error);
+    return false;
   }
+  return true;
 }
 
 void resetBoardController() {
@@ -148,7 +161,9 @@ void initializeBoardController() {
   delay(50);
   for (int attempt = 0; attempt < 30; ++attempt) {
     if (i2cAddressFound(kBacklightAddress) && i2cAddressFound(0x5D)) {
-      sendBoardCommand(0);
+      if (sendBoardCommand(kDayBacklight)) {
+        appliedBacklight = kDayBacklight;
+      }
       return;
     }
     resetBoardController();
@@ -341,6 +356,82 @@ bool weatherLocationConfigured() {
          CLOCK_WEATHER_LATITUDE <= 90.0 &&
          CLOCK_WEATHER_LONGITUDE >= -180.0 &&
          CLOCK_WEATHER_LONGITUDE <= 180.0;
+}
+
+bool findLocalSunrise(const struct tm &localTime, time_t *sunrise) {
+  struct tm localNoon = localTime;
+  localNoon.tm_hour = 12;
+  localNoon.tm_min = 0;
+  localNoon.tm_sec = 0;
+  localNoon.tm_isdst = -1;
+  const time_t noon = mktime(&localNoon);
+  if (noon == static_cast<time_t>(-1)) {
+    return false;
+  }
+  constexpr time_t secondsPerDay = 24 * 60 * 60;
+  const time_t utcMidnight = noon - ((noon % secondsPerDay + secondsPerDay) %
+                                     secondsPerDay);
+  for (int dayOffset = -1; dayOffset <= 1; ++dayOffset) {
+    const time_t utcDay = utcMidnight + dayOffset * secondsPerDay;
+    struct tm utcDate;
+    int minutes;
+    if (gmtime_r(&utcDay, &utcDate) == nullptr ||
+        !calculateSunriseUtcMinutes(utcDate.tm_year + 1900, utcDate.tm_yday,
+                                    CLOCK_WEATHER_LATITUDE,
+                                    CLOCK_WEATHER_LONGITUDE, &minutes)) {
+      continue;
+    }
+    const time_t candidate = utcDay + static_cast<time_t>(minutes) * 60;
+    struct tm candidateLocal;
+    if (localtime_r(&candidate, &candidateLocal) != nullptr &&
+        candidateLocal.tm_year == localTime.tm_year &&
+        candidateLocal.tm_yday == localTime.tm_yday) {
+      *sunrise = candidate;
+      return true;
+    }
+  }
+  return false;
+}
+
+void updateBacklight(time_t now, const struct tm &localTime) {
+  if (sunriseYear != localTime.tm_year || sunriseDay != localTime.tm_yday) {
+    sunriseYear = localTime.tm_year;
+    sunriseDay = localTime.tm_yday;
+    sunriseAvailable = findLocalSunrise(localTime, &todaySunrise);
+    if (sunriseAvailable) {
+      struct tm sunriseLocal;
+      if (localtime_r(&todaySunrise, &sunriseLocal) != nullptr) {
+        Serial.printf("Today's calculated sunrise: %02d:%02d.\n",
+                      sunriseLocal.tm_hour, sunriseLocal.tm_min);
+      }
+    } else {
+      Serial.println("Sunrise unavailable for configured location and date; "
+                     "retaining backlight level.");
+    }
+  }
+  if (!sunriseAvailable) {
+    return;
+  }
+  const uint8_t desired = shouldDimAtNight(localTime.tm_hour, localTime.tm_min,
+                                           now, todaySunrise)
+                              ? kNightBacklight
+                              : kDayBacklight;
+  if (appliedBacklight == desired) {
+    backlightRetryPending = false;
+    return;
+  }
+  if (backlightRetryPending &&
+      millis() - lastBacklightFailure < kBacklightRetryIntervalMs) {
+    return;
+  }
+  if (sendBoardCommand(desired)) {
+    appliedBacklight = desired;
+    backlightRetryPending = false;
+    Serial.printf("Backlight set to %u.\n", desired);
+  } else {
+    lastBacklightFailure = millis();
+    backlightRetryPending = true;
+  }
 }
 
 void setWeatherStatus(WeatherStatus status) {
@@ -621,6 +712,7 @@ void loop() {
   }
 
   if (timeValid) {
+    updateBacklight(now, localTime);
     const time_t currentMinute = now / 60;
     if (currentMinute != lastRenderedMinute) {
       lastRenderedMinute = currentMinute;
